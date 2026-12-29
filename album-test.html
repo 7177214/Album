@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>回憶相簿測試版</title>
+<meta name="claude:search" content="手機版回憶相簿雛形。每天猜一張照片的年份、留言、看打卡月曆與作答紀錄。登入為模擬，資料只存在瀏覽器。">
+<style>
+:root{--bg:#e8ede9;--ink:#17322f;--card:#fff;--accent:#a8324a;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#132422;--ink:#e6efea;--card:#1f3431;--accent:#f08ca0;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#132422;--ink:#e6efea;--card:#1f3431;--accent:#f08ca0;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,"PingFang TC","Noto Sans TC",sans-serif}
+main{max-width:28rem;margin:auto;padding:20px 16px 56px}
+h1,h2{font-family:"Songti TC","Noto Serif TC",serif;line-height:1.3;margin:12px 0}
+button,.btn{font:inherit;border:1px solid var(--accent);border-radius:6px;padding:8px 16px;margin:4px 4px 4px 0;background:var(--accent);color:var(--bg);cursor:pointer;display:inline-block}
+button.alt{background:transparent;color:var(--accent)}
+input,select,textarea{font:inherit;width:100%;box-sizing:border-box;padding:8px;margin:4px 0;background:var(--card);color:var(--ink);border:1px solid var(--ink);border-radius:4px}
+.card{background:var(--card);padding:10px;margin:12px 0}
+img,video{display:block;max-width:100%;max-height:60vh;margin:auto}
+.center{text-align:center}
+.card p{white-space:pre-line}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid .card{margin:0}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.cal .done{background:var(--accent);color:var(--bg);border-radius:4px}
+small{opacity:.8}
+/* 手繪素材位置：把 none 換成 url(圖片) */
+:root{--art-day:none;--art-today:none;--art-stamp:none}
+.day{position:relative;aspect-ratio:1;min-width:0;padding:0;margin:0;overflow:hidden;border:1px dashed var(--ink);border-radius:4px;background:var(--card) var(--art-day) center/cover;color:var(--ink);font:13px/1.2 system-ui,sans-serif}
+.day img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.day span{position:absolute;left:2px;top:2px;padding:0 3px;background:var(--card);border-radius:3px}
+.day.today{border:2px solid var(--accent);background-image:var(--art-today)}
+.day.done::after{content:'';position:absolute;right:0;bottom:0;width:60%;height:60%;background:var(--art-stamp) center/contain no-repeat}
+</style></head><body><main id="app"></main>
+<script>
+const app=document.getElementById('app');
+const el=(t,p={},...kids)=>{const n=Object.assign(document.createElement(t),p);n.append(...kids);return n};
+const btn=(text,onclick,cls='')=>el('button',{textContent:text,onclick,className:cls});
+const show=(...n)=>{app.replaceChildren(...n);scrollTo(0,0)};
+const GROUP={family:'家人',friends:'朋友'};
+let S={who:null,group:null,offset:0,data:{guest:{},user:{}},comments:[],photos:[]};
+try{S=Object.assign(S,JSON.parse(localStorage.getItem('album-v2'))||{})}catch(e){}
+const save=()=>{try{localStorage.setItem('album-v2',JSON.stringify(S));return true}catch(e){return false}};
+function demo(label,color){
+  const c=el('canvas',{width:600,height:450}),x=c.getContext('2d');
+  x.fillStyle=color;x.fillRect(0,0,600,450);x.fillStyle='#fff';x.font='48px sans-serif';x.textAlign='center';x.fillText(label,300,240);
+  return c.toDataURL('image/jpeg',.7);
+}
+const demos=()=>[['d1','示範照片 A','#4a7c74',2022,'那天突然下大雨','雨天'],['d2','示範照片 B','#8a5a83',2024,'',''],['d3','示範照片 C','#b06a3b',2021,'第一次一起露營','露營']]
+  .map(([id,l,c,year,story,tags])=>({id,src:demo(l,c),year,story,tags}));
+const all=()=>demos().concat(S.photos);
+const today=()=>{const d=new Date();d.setDate(d.getDate()+S.offset);return d};
+const key=d=>d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();
+const mine=()=>S.data[S.who];
+
+function welcome(){
+  show(el('h1',{textContent:'要登入嗎？'}),el('p',{textContent:'登入可加入群組並分享留言。測試版只是模擬，不需要帳號。'}),
+    btn('登入（模擬）',()=>show(el('h1',{textContent:'選擇群組'}),...Object.keys(GROUP).map(g=>btn(GROUP[g],()=>{S.who='user';S.group=g;save();splash()})))),
+    btn('先以訪客身份使用',()=>{S.who='guest';S.group=null;save();splash()},'alt'));
+}
+function splash(){
+  const box=el('div',{className:'center'});
+  box.innerHTML='<svg viewBox="0 0 200 160" width="200" role="img" aria-label="河馬"><g fill="#9b8aa6"><circle cx="58" cy="38" r="16"/><circle cx="142" cy="38" r="16"/><ellipse cx="100" cy="70" rx="55" ry="48"/><ellipse cx="100" cy="112" rx="72" ry="42"/></g><g fill="#2b2233"><circle cx="78" cy="62" r="6"/><circle cx="122" cy="62" r="6"/><ellipse cx="72" cy="105" rx="7" ry="5"/><ellipse cx="128" cy="105" rx="7" ry="5"/></g><path d="M70 130q30 14 60 0" fill="none" stroke="#2b2233" stroke-width="4"/></svg>';
+  const lines=['慢慢來，回憶不趕時間','今天想起哪一天？','河馬幫你翻相簿中'];
+  const wait=el('p',{textContent:'載入中…'});
+  box.append(el('h2',{textContent:lines[Math.random()*3|0]}),wait);
+  show(box);
+  setTimeout(()=>wait.replaceWith(btn('進入相簿',daily)),900);
+}
+function page(...n){
+  const nav=el('nav',{},btn('今天',daily,'alt'),btn('相簿',album,'alt'));
+  const who=S.who==='user'?'已登入・'+GROUP[S.group]:'訪客';
+  show(nav,el('small',{textContent:who+'｜'+key(today())}),...n,
+    el('hr'),el('small',{textContent:'測試工具'}),el('br'),
+    btn('模擬下一天',()=>{S.offset++;save();daily()},'alt'),btn('切換身分',welcome,'alt'),btn('加入測試照片',importer,'alt'));
+}
+function idb(mode,run){
+  return new Promise((ok,no)=>{
+    const o=indexedDB.open('album-video',1);
+    o.onupgradeneeded=()=>o.result.createObjectStore('v');
+    o.onerror=()=>no(o.error);
+    o.onsuccess=()=>{
+      const t=o.result.transaction('v',mode),q=run(t.objectStore('v'));
+      t.oncomplete=()=>{o.result.close();ok(q.result)};
+      t.onabort=()=>{o.result.close();no(t.error)};
+    };
+  });
+}
+function media(p){
+  if(!p.vid)return el('img',{src:p.src,alt:'回憶照片'});
+  const v=el('video',{controls:true,playsInline:true,poster:p.src});
+  idb('readonly',s=>s.get(p.vid)).then(b=>{if(b)v.src=URL.createObjectURL(b);else throw 0})
+    .catch(()=>v.after(el('small',{textContent:'找不到影片檔，請重新匯入。'})));
+  return v;
+}
+function poster(f){
+  return new Promise(done=>{
+    const v=el('video',{muted:true,playsInline:true,preload:'auto'}),url=URL.createObjectURL(f);
+    const end=src=>{clearTimeout(timer);URL.revokeObjectURL(url);done(src)};
+    const timer=setTimeout(()=>end(demo('影片','#44606e')),5000);
+    v.onloadeddata=()=>v.currentTime=Math.min(.5,v.duration/2||0);
+    v.onseeked=()=>{
+      const s=Math.min(1,640/Math.max(v.videoWidth,v.videoHeight,1));
+      const c=el('canvas',{width:v.videoWidth*s||640,height:v.videoHeight*s||360});
+      c.getContext('2d').drawImage(v,0,0,c.width,c.height);end(c.toDataURL('image/jpeg',.7));
+    };
+    v.src=url;
+  });
+}
+const picture=p=>el('div',{className:'card'},media(p),
+  ...(p.story?[el('p',{textContent:p.story})]:[]),...(p.tags?[el('small',{textContent:'# '+p.tags})]:[]));
+
+function daily(){
+  const k=key(today()),d=mine();
+  let r=d[k];
+  if(!r){
+    const seen=new Set(Object.values(d).map(x=>x.photo.id));
+    const pool=all().filter(p=>!seen.has(p.id));
+    if(!pool.length)return page(el('h2',{textContent:'照片都猜完了'}),el('p',{textContent:'加入新照片後再回來。'}));
+    r={photo:pool[[...k].reduce((a,c)=>a+c.charCodeAt(0),0)%pool.length]};
+  }
+  const p=r.photo;
+  if(r.guess)return page(picture(p),el('h2',{textContent:(r.guess===p.year?'答對了！':'差一點！')+'這是 '+p.year+' 年'}),el('p',{textContent:'你猜 '+r.guess+' 年。明天再來看下一張。'}),board(p));
+  const years=new Set([p.year]);
+  for(let i=1;years.size<4;i++){years.add(p.year-i);if(years.size<4&&p.year+i<=new Date().getFullYear())years.add(p.year+i)}
+  page(el('h2',{textContent:'這是哪一年？'}),picture(p),...[...years].sort().map(y=>btn(y+' 年',()=>{
+    d[k]={photo:p,guess:y};
+    if(!save()){delete d[k];alertLine('儲存空間不足，請清除部分測試照片。');return}
+    daily();
+  })));
+}
+const alertLine=t=>app.append(el('p',{role:'alert',textContent:t}));
+
+function board(p,done=daily){
+  const samples=[{name:'媽媽（示範）',vis:'family',text:'這件衣服我還留著'},{name:'阿華（示範）',vis:'friends',text:'那天笑到肚子痛'},{name:'小美（示範）',vis:'all',text:'好懷念'}];
+  const list=samples.concat(S.comments.filter(c=>c.photo===p.id)).filter(c=>c.owner===S.who||c.vis==='all'||(S.who==='user'&&c.vis===S.group));
+  const label=v=>v==='self'?'僅自己':v==='all'?'所有人':GROUP[v];
+  const text=el('textarea',{rows:3,placeholder:'對這張照片的印象或想法',ariaLabel:'留言'});
+  const vis=el('select',{ariaLabel:'能見範圍'});
+  vis.add(new Option('僅自己','self'));
+  if(S.who==='user'){vis.add(new Option(GROUP[S.group]+'群組',S.group));vis.add(new Option('所有人','all'))}
+  return el('section',{},el('h2',{textContent:'留言板'}),
+    ...list.map(c=>el('div',{className:'card'},el('small',{textContent:c.name+'・'+label(c.vis)}),el('div',{textContent:c.text}))),
+    text,vis,btn('送出',()=>{
+      if(!text.value.trim())return;
+      S.comments.push({photo:p.id,owner:S.who,name:S.who==='user'?'我':'我（訪客）',vis:vis.value,text:text.value.trim()});
+      if(!save()){S.comments.pop();alertLine('儲存失敗。');return}
+      done();
+    }));
+}
+function detail(p,r){
+  const back=()=>detail(p,r);
+  const b=r?board(p,back):el('p',{textContent:'在「今天」猜過之後才能留言。'});
+  page(picture(p),...(r?[el('p',{textContent:'答案 '+p.year+' 年，你猜 '+r.guess+' 年'})]:[]),b);
+}
+const answered=p=>Object.values(mine()).find(r=>r.photo.id===p.id);
+let calMode='photo';
+function calendarView(month){
+  const now=today(),v=new Date(now.getFullYear(),now.getMonth()+month,1),d=mine(),photoMode=calMode==='photo';
+  const grid=el('div',{className:'cal'},...[...'日一二三四五六'].map(t=>el('span',{textContent:t})));
+  for(let i=0;i<v.getDay();i++)grid.append(el('span'));
+  for(let i=1;i<=new Date(v.getFullYear(),v.getMonth()+1,0).getDate();i++){
+    const k=key(new Date(v.getFullYear(),v.getMonth(),i)),r=d[k],isToday=k===key(now);
+    if(!photoMode){grid.append(el('span',{textContent:i,className:r?'done':'',title:r?'已打卡':''}));continue}
+    const cell=el('button',{className:'day'+(isToday?' today':'')+(r?' done':''),disabled:!r&&!isToday,ariaLabel:k+(r?' 已猜':isToday?' 今天的照片':'')});
+    if(r){cell.append(el('img',{src:r.photo.src,alt:''}));cell.onclick=()=>detail(r.photo,r)}
+    else if(isToday)cell.onclick=daily;
+    cell.append(el('span',{textContent:i}));
+    grid.append(cell);
+  }
+  const tab=(text,mode)=>{const b=btn(text,()=>{calMode=mode;album(month)},calMode===mode?'':'alt');b.setAttribute('aria-pressed',calMode===mode);return b};
+  return el('section',{},tab('猜題月曆','photo'),tab('打卡月曆','check'),
+    el('h2',{textContent:v.getFullYear()+' 年 '+(v.getMonth()+1)+' 月'}),
+    btn('上個月',()=>album(month-1),'alt'),btn('下個月',()=>album(month+1),'alt'),grid,
+    el('small',{textContent:photoMode?'點有照片的日子可回顧，點今天可猜題。':'有顏色的日子代表當天有打卡。'}));
+}
+function card(p){
+  const found=Object.entries(mine()).find(([,r])=>r.photo.id===p.id),r=found&&found[1];
+  let lines=['待猜測'];
+  if(r){
+    const [,m,d]=found[0].split('-');
+    lines=[m+' 月 '+d+' 日猜的','猜 '+r.guess+' 年・'+(r.guess===p.year?'○ 答對':'✕ 答錯'),'正確答案 '+p.year+' 年'];
+  }
+  return el('div',{className:'card'},el('img',{src:p.src,alt:p.vid?'影片封面':'回憶照片'}),
+    ...lines.map(t=>el('small',{textContent:t,style:'display:block'})),btn('查看',()=>detail(p,r),'alt'));
+}
+function album(month){
+  const m=Number.isInteger(month)?month:0,list=Object.values(mine());
+  const right=list.filter(r=>r.guess===r.photo.year).length;
+  page(el('h2',{textContent:'打卡紀錄'}),el('p',{textContent:`打卡 ${list.length} 天｜答對 ${right} 次｜答錯 ${list.length-right} 次`}),
+    calendarView(m),el('h2',{textContent:'所有照片'}),el('div',{className:'grid'},...all().map(card)));
+}
+function importer(){
+  const file=el('input',{type:'file',accept:'image/*,video/*',ariaLabel:'選照片或影片'});
+  const year=el('input',{type:'number',placeholder:'拍攝年份（必填）',ariaLabel:'年份'});
+  const story=el('textarea',{placeholder:'小故事（可不填）',ariaLabel:'故事'});
+  const tags=el('input',{placeholder:'關鍵字（可不填）',ariaLabel:'關鍵字'});
+  const msg=el('p',{role:'status'});
+  const pack=el('input',{type:'file',accept:'.json,application/json',ariaLabel:'匯入 album.json',onchange:async()=>{
+    const before=S.photos;
+    try{
+      const list=JSON.parse(await pack.files[0].text()).filter(p=>p.id&&p.year&&String(p.src).startsWith('data:image/'));
+      if(!list.length)throw 0;
+      const ids=new Set(list.map(p=>p.id));
+      S.photos=before.filter(p=>!ids.has(p.id)).concat(list);
+      if(!save()){S.photos=before;msg.textContent='儲存空間不足，請減少照片數量。';return}
+      msg.textContent='已匯入 '+list.length+' 張。';
+    }catch(e){msg.textContent='讀不到照片，請確認選的是 album.json。'}
+  }});
+  page(el('h2',{textContent:'加入測試照片'}),el('p',{textContent:'加入的項目會和示範照片一起顯示。'}),el('p',{textContent:'從雲端硬碟匯出的 album.json：'}),pack,el('p',{textContent:'或手動加入單張照片：'}),file,year,story,tags,btn('儲存',()=>{
+    const f=file.files[0],y=+year.value;
+    if(!f||y<1900||y>new Date().getFullYear()){msg.textContent='請選照片並填入正確年份。';return}
+    if(f.type.startsWith('video/')){
+      if(f.size>50*1024*1024){msg.textContent='影片超過 50 MB，請先剪短或壓縮。';return}
+      const id='v'+Date.now(),note=story.value.trim(),word=tags.value.trim();
+      msg.textContent='處理影片中…';file.value='';
+      poster(f).then(src=>idb('readwrite',s=>s.put(f,id)).then(()=>{
+        S.photos.push({id,vid:id,src,year:y,story:note,tags:word});
+        if(!save()){S.photos.pop();msg.textContent='儲存空間已滿。';return}
+        msg.textContent='影片已加入，共 '+S.photos.length+' 個項目。';year.value=story.value=tags.value='';
+      })).catch(()=>msg.textContent='影片儲存失敗，請改用較短的影片。');
+      return;
+    }
+    const img=new Image(),url=URL.createObjectURL(f);
+    img.onerror=()=>msg.textContent='無法讀取這個格式，請改用 JPG。';
+    img.onload=()=>{
+      const s=Math.min(1,800/Math.max(img.width,img.height));
+      const c=el('canvas',{width:img.width*s,height:img.height*s});
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);
+      S.photos.push({id:'p'+Date.now(),src:c.toDataURL('image/jpeg',.7),year:y,story:story.value.trim(),tags:tags.value.trim()});
+      if(!save()){S.photos.pop();msg.textContent='儲存空間已滿。';return}
+      msg.textContent='已加入，共 '+S.photos.length+' 張。';file.value=year.value=story.value=tags.value='';
+    };
+    img.src=url;
+  }),msg,manage());
+}
+function syncRecords(id,next){
+  Object.values(S.data).forEach(d=>Object.values(d).forEach(r=>{if(r.photo.id===id)r.photo=next}));
+}
+function manage(){
+  const box=el('section',{},el('h2',{textContent:'管理已加入的項目'}));
+  if(!S.photos.length)box.append(el('p',{textContent:'還沒有自己加入的照片或影片。'}));
+  S.photos.forEach(p=>{
+    const year=el('input',{type:'number',value:p.year,ariaLabel:'年份'});
+    const story=el('textarea',{rows:2,value:p.story||'',placeholder:'小故事',ariaLabel:'故事'});
+    const tags=el('input',{value:p.tags||'',placeholder:'關鍵字',ariaLabel:'關鍵字'});
+    const note=el('small',{role:'status'});
+    const update=btn('儲存修改',()=>{
+      const y=+year.value;
+      if(y<1900||y>new Date().getFullYear()){note.textContent='年份不正確。';return}
+      const before=JSON.stringify(S);
+      Object.assign(p,{year:y,story:story.value.trim(),tags:tags.value.trim()});
+      syncRecords(p.id,{...p});
+      if(!save()){S=JSON.parse(before);note.textContent='儲存失敗，空間不足。';return}
+      note.textContent='已儲存。';
+    });
+    let sure=false;
+    const del=btn('刪除',()=>{
+      if(!sure){sure=true;del.textContent='再按一次確認刪除';return}
+      S.photos=S.photos.filter(x=>x.id!==p.id);
+      S.comments=S.comments.filter(c=>c.photo!==p.id);
+      syncRecords(p.id,{id:p.id,year:p.year,src:demo('已刪除','#777'),story:'',tags:''});
+      save();
+      if(p.vid)idb('readwrite',s=>s.delete(p.vid)).catch(()=>{});
+      importer();
+    },'alt');
+    box.append(el('div',{className:'card'},el('img',{src:p.src,alt:p.vid?'影片封面':'照片'}),year,story,tags,update,del,note));
+  });
+  return box;
+}
+S.who?splash():welcome();
+</script></body></html>
